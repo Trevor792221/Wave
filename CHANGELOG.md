@@ -2,6 +2,10 @@
 
 Every test build and probe on this branch, newest first, with what changed in it. The files are in [`beta/`](beta) and [`probes/`](probes); released versions are on the [releases page](https://github.com/Trevor792221/Wave/releases). A test build's version is the one it was built on: its changes come out in the next release.
 
+## Nov 27
+
+- **Test 181** · Wave for TV Beta 2.1.7 · [`181-wave-beta-2.1.7-mobile-fixes.apk`](beta/181-wave-beta-2.1.7-mobile-fixes.apk): TV: Mobile 1.2.6–1.2.7's fixes (fair shuffle rounds of each song once, no S3015 after a long pause) and 180's (pause during a crossfade, no fair shuffle skip mid-song, song-change log)
+
 ## Nov 20
 
 - **Test 180** · Wave Mobile Beta 1.2.8 · [`180-wave-mobile-beta-1.2.8-pause-shuffle-log.apk`](beta/180-wave-mobile-beta-1.2.8-pause-shuffle-log.apk): Pausing while two songs overlap (Tidal's crossfade) pauses both; fair shuffle no longer skips a song mid-play when Tidal moves it in the queue; Developer options: Song-change log (crossfade, overlaps, pauses) to share

@@ -180,6 +180,7 @@
 | `178-wave-mobile-beta-1.2.6-reload-on-play.apk` | Nov 13 | Instead of 177: the old page stays usable after a long sleep; only playing the paused song reloads first (picture on top), then plays |
 | `179-wave-mobile-beta-1.2.6-plain-reload.apk` | Nov 13 | As 178 without the picture: playing a stale song reloads the page like opening Wave (loading screen), then plays |
 | `180-wave-mobile-beta-1.2.8-pause-shuffle-log.apk` | Nov 20 | Pausing while two songs overlap (Tidal's crossfade) pauses both; fair shuffle no longer skips a song mid-play when Tidal moves it in the queue; Developer options: Song-change log (crossfade, overlaps, pauses) to share |
+| `181-wave-beta-2.1.7-mobile-fixes.apk` | Nov 27 | TV: Mobile 1.2.6–1.2.7's fixes (fair shuffle rounds of each song once, no S3015 after a long pause) and 180's (pause during a crossfade, no fair shuffle skip mid-song, song-change log) |
 
 Not kept (the files were replaced by later builds and that code wasn't saved): the first WV TV Player tests and
 the Tidal sign-in test (0.1–0.2), the browser tests 0.4–0.7, 0.10.6 (undone), the first 2.0.3 (cookie banner
