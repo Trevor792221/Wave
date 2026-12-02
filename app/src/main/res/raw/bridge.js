@@ -11,10 +11,32 @@
   // keeping any Media Session handlers it already captured.
   if (window.__wave && window.__wave.ready) return;
   var W = window.__wave = { h: (window.__wave && window.__wave.h) || {} };
+  // Song-change log (Developer options, Wave Beta): at each change of song and each pause, what
+  // Tidal's crossfade is set to, which players are playing, how long two songs overlap, and what
+  // Wave did. Kept in memory only (the last 400 lines), shared from the developer options.
+  W.log = W.log || [];
+  W.logLine = function (m) {
+    var d = new Date(), t = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2) + '.' + ('00' + d.getMilliseconds()).slice(-3);
+    W.log.push(t + '  ' + m);
+    if (W.log.length > 400) W.log.splice(0, W.log.length - 400);
+  };
+  // The listener paused (Tidal's pause button, the notification or headphones, Wave's own
+  // command): for a moment after, a pause is theirs, not Tidal handing over to the next song.
+  W.userPauseAt = 0;
+  W.userPaused = function (how) {
+    W.userPauseAt = Date.now();
+    W.logLine('PAUSE by the listener (' + how + ')');
+    setTimeout(function () { if (W.pauseAllSongs) W.pauseAllSongs(); }, 60);
+  };
   var ms = navigator.mediaSession;
   if (ms && ms.setActionHandler && !ms.setActionHandler.__wave) {
     var orig = ms.setActionHandler.bind(ms);
-    ms.setActionHandler = function (a, f) { window.__wave.h[a] = f; return orig(a, f); };
+    ms.setActionHandler = function (a, f) {
+      // The notification's, lock screen's and headphones' pause: the listener's.
+      var g = f && (a === 'pause' || a === 'stop') ? function () { W.userPaused('media ' + a); return f.apply(this, arguments); } : f;
+      window.__wave.h[a] = g;
+      return orig(a, g);
+    };
     ms.setActionHandler.__wave = true;
   }
 
@@ -55,6 +77,14 @@
       if (!st) {
         st = { base: volumeDesc.get.call(el), mult: 1, fade: null, newTrack: true };
         states.set(el, st);
+        ['playing', 'pause', 'ended'].forEach(function (ev) {
+          el.addEventListener(ev, function () {
+            var on = 0;
+            document.querySelectorAll('audio,video').forEach(function (e) { if (!e.paused && isFinite(e.duration) && e.duration > 1) on++; });
+            W.logLine(ev + ': player ' + Array.prototype.indexOf.call(document.querySelectorAll('audio,video'), el) + ' at ' + (el.currentTime || 0).toFixed(1) + '/' +
+              (isFinite(el.duration) ? el.duration.toFixed(1) : '?') + ' s, songs playing now: ' + on);
+          });
+        });
         el.addEventListener('loadstart', function () { st.newTrack = true; st.resumeIn = false; stopFade(el); setMult(el, 1); });
         el.addEventListener('playing', function () { if (st.newTrack || el.currentTime <= 1) st.newTrack = false; st.playingAt = Date.now(); });
       }
@@ -121,14 +151,24 @@
       }
     }
     var isSong = function (el) { return isFinite(el.duration) && el.duration > 1; };
+    var userPause = function () { return Date.now() - (W.userPauseAt || 0) < 1500; };
+    var who = function (el) { return 'player ' + (Array.prototype.indexOf.call(document.querySelectorAll('audio,video'), el)) + ' at ' + (el.currentTime || 0).toFixed(1) + '/' + (isFinite(el.duration) ? el.duration.toFixed(1) : '?') + ' s'; };
+    // The listener paused: every song that's playing pauses, the one just starting in a crossfade too.
+    W.pauseAllSongs = function () {
+      var all = new Set(players);
+      document.querySelectorAll('audio,video').forEach(function (e) { all.add(e); });
+      all.forEach(function (o) {
+        if (!o.paused && isSong(o)) { W.logLine('  pausing ' + who(o)); try { o.pause(); } catch (e) {} }
+      });
+    };
     var audible = function (el) { return !el.muted && state(el).base > 0.01; };
     // Pausing during a crossfade (Tidal's own setting): both songs pause, with the same fade.
     function pausePartners(el) {
       players.forEach(function (o) {
         if (o === el || o.paused || !isSong(o)) return;
         // Just started: that's the next song taking over (Tidal plays it on another player),
-        // not a song to pause along with this one.
-        if (Date.now() - (state(o).playingAt || 0) < 4000) return;
+        // not a song to pause along with this one. Unless the listener paused: then it pauses too.
+        if (!userPause() && Date.now() - (state(o).playingAt || 0) < 4000) { W.logLine('  left playing (just started, Tidal\'s handover): ' + who(o)); return; }
         var so = state(o);
         so.pausedWith = el;
         if (so.fade && so.fade.kind === 'pause') return;
@@ -140,8 +180,12 @@
       players.add(this);
       if (!softOn()) { stopFade(this); setMult(this, 1); return realPause.call(this); }
       // At the very end of a song Tidal stops it as the next one starts: a handover, not the
-      // listener pausing. It stops at once, and the next song is left playing.
-      if (isSong(this) && this.duration - this.currentTime < 2) { stopFade(this); return realPause.call(this); }
+      // listener pausing. It stops at once, and the next song is left playing. When the listener
+      // has just paused, it's theirs: every song that's playing pauses (W.pauseAllSongs).
+      if (isSong(this) && this.duration - this.currentTime < 2 && !userPause()) {
+        W.logLine('pause at the end (handover): ' + who(this));
+        stopFade(this); return realPause.call(this);
+      }
       if (!this.paused && audible(this) && st.mult >= 0.05) pausePartners(this);
       if (st.fade && st.fade.kind === 'pause') return undefined; // already fading out
       if (this.paused || this.ended || !audible(this) || !isSong(this) || this.currentTime < 0.5 || st.mult < 0.05) {
@@ -360,6 +404,8 @@
           npActionAt = Date.now();
           setTimeout(spot, 50);
         }
+        if (a && a.type === 'playbackControls/PAUSE' && !W.waveDispatch) W.userPaused('Tidal');
+        if (a && /^(playbackControls|playQueue)\//.test(a.type)) W.logLine('Tidal: ' + a.type);
         if (W.stale && a && a.type === 'playbackControls/PLAY') { // the paused song, stale: fresh page first
           W.stale = false;
           try { WaveApp.staleReload(); } catch (e) {}
@@ -474,6 +520,13 @@
     if (fairLast && fairLast.src === src && fairLast.idx === idx && fairLast.id === id) return; // nothing moved
     var prev = fairLast, now = Date.now();
     fairLast = { src: src, idx: idx, id: id };
+    var settings = {};
+    try { settings = fairStore.getState().settings || {}; } catch (e) {}
+    W.logLine('queue: song ' + idx + ' (' + id + ')' + (prev && prev.id === id ? ' same song, moved in the queue' : '') + ', at ' + playPos().toFixed(1) +
+      ' s; crossfade ' + (settings.crossfadeEnabled ? 'on' : 'off') + ' (' + settings.crossfadeInMs + ' ms), shuffle ' + (q.shuffleModeEnabled ? 'on' : 'off'));
+    // The same song, only moved in the queue (Tidal added or rearranged songs around it): not a
+    // new song, so fair shuffle leaves it be (it used to take it for the next song and skip it).
+    if (prev && prev.src === src && prev.id === id) return;
 
     var mem = fairMem[src] || (fairMem[src] = { h: [], t: 0 });
     mem.t = now;
@@ -501,7 +554,7 @@
       for (var step = 1; step < n; step++) {
         var j = (idx + step) % n;
         var jid = String(q.elements[j].mediaItemId);
-        if (round.has[jid] && !heard[jid]) { fairJumpSoon(src, idx, id, j); return; } // that song counts once it has played 10 s
+        if (round.has[jid] && !heard[jid]) { W.logLine('fair shuffle: song ' + idx + ' already played this round, to song ' + j); fairJumpSoon(src, idx, id, j); return; } // that song counts once it has played 10 s
       }
       mem.h = []; // nothing unheard left (shouldn't happen: rounds end at their last song)
       heard = {};
@@ -1082,6 +1135,7 @@
         var on = pc && pc.playbackState ? pc.playbackState === 'PLAYING' : (e && !e.paused);
         c = on ? 'pause' : 'play';
       }
+      if (c === 'pause') W.userPauseAt = Date.now(); // the dispatch hook logs it and pauses every song
       try { fairStore.dispatch({ type: PLAYER_ACTIONS[c], payload: undefined }); return c + ': Tidal player'; } catch (x) {}
     }
     // Tidal's player not reachable: its buttons in the player bar, else the audio itself.
@@ -1568,14 +1622,14 @@
       singleStopAt = 0;
       if (!W.single || e.paused) return;
       try { e.pause(); } catch (x) {} // at the very end: stops at once (no fade)
-      try { if (fairStore) fairStore.dispatch({ type: 'playbackControls/PAUSE' }); } catch (x) {}
+      try { if (fairStore) { W.waveDispatch = true; fairStore.dispatch({ type: 'playbackControls/PAUSE' }); } } catch (x) {} finally { W.waveDispatch = false; }
     }, Math.max(0, left * 1000 - 60));
   }
   function singleRestart() {
     if (!W.single || !fairStore) return;
     var e = media();
     try { if (e && !e.paused) e.pause(); } catch (x) {} // at once: no fade in Single playback
-    try { fairStore.dispatch({ type: 'playbackControls/PAUSE' }); } catch (x) {}
+    try { W.waveDispatch = true; fairStore.dispatch({ type: 'playbackControls/PAUSE' }); } catch (x) {} finally { W.waveDispatch = false; }
     try { fairStore.dispatch({ type: 'playbackControls/SEEK', payload: 0 }); } catch (x) {}
     setTimeout(function () { // Tidal moves the player itself; the element too if it hasn't
       var m = media();
@@ -2706,6 +2760,19 @@
       var pv = row('Previous button acts as Menu', 'For remotes without a Menu button: Previous opens Settings, and holding it switches between the ring and the pointer (it no longer goes to the previous song).');
       pv.appendChild(toggle(!!info.prevAsMenu, function (v) { try { WaveApp.setSetting('prevAsMenu', v ? 1 : 0); } catch (e) {} }));
       sd.appendChild(card([pw, pv]));
+    }
+    if (info.beta) { // test builds: the song-change log (crossfade, overlaps, pauses, fair shuffle)
+      var lg = row('Song-change log', 'What happened at each change of song and each pause: Tidal\'s crossfade, which players played, how long two songs overlapped, and what Wave did. Wave Beta only.');
+      var lb = el('button', 'wv-btn', 'Share');
+      lb.type = 'button';
+      lb.onclick = function () {
+        var s0 = {};
+        try { s0 = fairStore.getState().settings || {}; } catch (e) {}
+        var head = 'Wave ' + (info.version || '') + ' song-change log\nCrossfade now: ' + (s0.crossfadeEnabled ? 'on' : 'off') + ' (' + s0.crossfadeInMs + ' ms), soft pause ' + (lsGet('wave.softPause') !== '0' ? 'on' : 'off') + '\n\n';
+        try { WaveApp.shareText('Song-change log', head + W.log.join('\n')); } catch (e) {}
+      };
+      lg.appendChild(lb);
+      sd.appendChild(card([lg]));
     }
     if (info.beta) { // test builds: crash on purpose to try it
       var tc = row('Test crash', 'Stops Wave on purpose and opens it again, to try the crash report. Wave Beta only.');

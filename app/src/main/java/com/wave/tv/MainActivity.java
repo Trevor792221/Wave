@@ -1590,6 +1590,16 @@ public final class MainActivity extends Activity {
             });
         }
 
+        /** Shares a text (the song-change log in the developer options) with Android's share sheet. */
+        @JavascriptInterface
+        public void shareText(String title, String text) {
+            if (text == null) return;
+            handler.post(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, title);
+                try { startActivity(Intent.createChooser(send, title)); } catch (Exception ignored) { }
+            });
+        }
+
         /** Short on-screen message from the page (fair shuffle status). */
         @JavascriptInterface
         public void note(String msg) {

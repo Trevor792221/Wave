@@ -2,6 +2,14 @@
 
 Wave for TV and Wave Mobile releases, newest first. Each version is on the [Releases](https://github.com/Trevor792221/Wave/releases) page. Wave Beta test builds have their own changelog on the `test-builds` branch.
 
+## Wave Mobile 1.2.8 (2026-12-02)
+
+Pausing during a crossfade, and fair shuffle mid-song.
+
+- Pausing near the end of a song, while the next one is already fading in (Tidal's crossfade), pauses both songs instead of leaving the next one playing
+- Fair shuffle no longer skips a song in the middle of it when Tidal moves it within its queue
+- Wave Beta: a song-change log in the developer options (crossfade, overlaps, pauses), to share
+
 ## Wave Mobile 1.2.7 (2026-11-13)
 
 No more Tidal error S3015 after a long pause.
